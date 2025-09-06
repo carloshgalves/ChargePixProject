@@ -66,6 +66,15 @@ public class ChargeService {
         return chargeRepository.save(existingCharge);
     }
 
+    @Transactional
+    public void deleteCharge(Long id) {
+        Charge existingCharge = chargeRepository.findById(id)
+                .orElseThrow(() -> new EntityNotFoundException("Cobrança com ID " + id + " não encontrada"));
+
+        existingCharge.setActive(false);
+        chargeRepository.save(existingCharge);
+    }
+
     public Optional<Charge> findById(Long id) {
         return chargeRepository.findById(id);
     }

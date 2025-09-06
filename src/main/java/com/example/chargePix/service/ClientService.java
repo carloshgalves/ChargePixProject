@@ -23,23 +23,16 @@ public class ClientService {
         this.clientRepository = clientRepository;
     }
 
-    public Optional<Client> getClientById(Long id) {
-        return clientRepository.findById(id);
-    }
-
-    public Page<Client> getAllActiveClients(Pageable pageable) {
-        return clientRepository.findAllByActiveTrue(pageable);
-    }
-
-    public Page<Client> getClientsByName(String name, Pageable pageable) {
-        if (name == null || name.isBlank()) {
-            return getAllActiveClients(pageable);
-        }
-        return clientRepository.findAllByNameContainingIgnoreCase(name, pageable);
-    }
-
     @Transactional
     public Client createClient(ClientRequestDTO dto) {
+        if (clientRepository.existsByDocumentNumber(dto.documentNumber())) {
+            throw new IllegalArgumentException("Já existe um cliente com esse número de documento!");
+        }
+
+        if (clientRepository.existsByEmail(dto.email())) {
+            throw new IllegalArgumentException("Já existe um cliente com esse endereço de e-mail");
+        }
+
         CpfCnpj documentType = dto.documentNumber().length() == 11 ? CpfCnpj.CPF : CpfCnpj.CNPJ;
 
         Client client = Client.builder()
@@ -80,6 +73,33 @@ public class ClientService {
         client.delete();
 
         clientRepository.save(client);
+    }
+
+    public Optional<Client> getClientById(Long id) {
+        return clientRepository.findById(id);
+    }
+
+    public Page<Client> getAllActiveClients(Pageable pageable) {
+        return clientRepository.findAllByActiveTrue(pageable);
+    }
+
+    public Page<Client> getClientsByName(String name, Pageable pageable) {
+        if (name == null || name.isBlank()) {
+            return getAllActiveClients(pageable);
+        }
+        return clientRepository.findAllByNameContainingIgnoreCase(name, pageable);
+    }
+
+    public Optional<Client> findByDocumentNumber(String documentNumber) {
+        return clientRepository.findByDocumentNumber(documentNumber);
+    }
+
+    public Optional<Client> findByEmail(String email) {
+        return clientRepository.findByEmail(email);
+    }
+
+    public long countByActiveTrue() {
+        return clientRepository.countByActiveTrue();
     }
 
 }

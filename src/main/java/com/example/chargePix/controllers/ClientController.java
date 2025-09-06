@@ -24,7 +24,6 @@ public class ClientController {
         this.clientService = clientService;
     }
 
-    // Criar cliente
     @PostMapping
     @Transactional
     public ResponseEntity<ClientResponseDTO> registerClient(
@@ -40,7 +39,6 @@ public class ClientController {
         return ResponseEntity.created(uri).body(new ClientResponseDTO(client));
     }
 
-    // Buscar cliente por ID
     @GetMapping("/{id}")
     public ResponseEntity<ClientResponseDTO> getClientById(@PathVariable Long id) {
         return clientService.getClientById(id)
@@ -49,7 +47,6 @@ public class ClientController {
                 .orElse(ResponseEntity.notFound().build());
     }
 
-    // Listar clientes ativos com filtro opcional por nome
     @GetMapping
     public ResponseEntity<Page<ClientResponseDTO>> getAllActiveClients(
             @RequestParam(required = false) String name,
@@ -60,7 +57,6 @@ public class ClientController {
         return ResponseEntity.ok(dtoPage);
     }
 
-    // Atualizar cliente
     @PutMapping
     @Transactional
     public ResponseEntity<ClientResponseDTO> updateClient(
@@ -70,11 +66,32 @@ public class ClientController {
         return ResponseEntity.ok(new ClientResponseDTO(updatedClient));
     }
 
-    // Exclusão lógica
     @DeleteMapping("/{id}")
     @Transactional
     public ResponseEntity<Void> deleteClient(@PathVariable Long id) {
         clientService.deleteClient(id);
         return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/documento/{documentNumber}")
+    public ResponseEntity<ClientResponseDTO> getClientByDocumentNumber(@PathVariable String documentNumber) {
+        return clientService.findByDocumentNumber(documentNumber)
+                .map(ClientResponseDTO::new)
+                .map(ResponseEntity::ok)
+                .orElse(ResponseEntity.notFound().build());
+    }
+
+    @GetMapping("/email/{userEmail}")
+    public ResponseEntity<ClientResponseDTO> getClientByEmail(@PathVariable String userEmail) {
+        return clientService.findByEmail(userEmail)
+                .map(ClientResponseDTO::new)
+                .map(ResponseEntity::ok)
+                .orElse(ResponseEntity.notFound().build());
+    }
+
+    @GetMapping("/contagem")
+    public ResponseEntity<Long> countActiveClients() {
+        long count = clientService.countByActiveTrue();
+        return ResponseEntity.ok(count);
     }
 }

@@ -16,4 +16,14 @@ public interface ClientRepository extends JpaRepository<Client, Long> {
     Page<Client> findAllByActiveTrue(Pageable pageable);
 
     Page<Client> findAllByNameContainingIgnoreCase(String name, Pageable pageable);
+
+    Optional<Client> findByDocumentNumber(String documentNumber);
+
+    boolean existsByDocumentNumber(String documentNumber);
+
+    Optional<Client> findByEmail(String email);
+
+    boolean existsByEmail(String email);
+
+    long countByActiveTrue();
 }

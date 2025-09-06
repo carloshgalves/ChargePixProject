@@ -79,6 +79,11 @@ public class ChargeController {
         return ResponseEntity.ok(new ChargeResponseDTO(updatedCharge));
     }
 
-
+    @DeleteMapping("/{id}")
+    @Transactional
+    public ResponseEntity<Void> deleteCharge(@PathVariable Long id) {
+        chargeService.deleteCharge(id);
+        return ResponseEntity.noContent().build();
+    }
 
 }
