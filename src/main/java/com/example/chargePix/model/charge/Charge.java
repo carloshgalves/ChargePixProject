@@ -3,7 +3,7 @@ package com.example.chargePix.model.charge;
 import com.example.chargePix.model.client.Client;
 import jakarta.persistence.*;
 import lombok.*;
-
+import java.math.BigDecimal;
 import java.time.LocalDate;
 
 @Table(name = "cobranças")
@@ -20,18 +20,18 @@ public class Charge {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    private Double value;
+    private BigDecimal value;
     private String description;
     private LocalDate dueDate;
+    private Boolean active;
 
     @Enumerated(EnumType.STRING)
     private PaymentStatus paymentStatus;
 
-    @ManyToOne
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "client_id")
     private Client client;
-    private boolean active;
 
-    private String qrCodeBase64; //Store generated QRCode
-    private String pixPayLoad; //Payload Pix String
-
+    private String pixPayLoad; //Store generated QRCode
+    private String qrCodeBase64; // Payload Pix String
 }

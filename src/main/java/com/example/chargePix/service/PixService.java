@@ -1,16 +1,18 @@
 package com.example.chargePix.service;
 
+import com.example.chargePix.dto.pix.PixData;
 import com.google.zxing.BarcodeFormat;
 import com.google.zxing.EncodeHintType;
-import com.google.zxing.MultiFormatWriter;
 import com.google.zxing.WriterException;
 import com.google.zxing.client.j2se.MatrixToImageWriter;
-import com.google.zxing.common.BitMatrix;
+import com.google.zxing.qrcode.QRCodeWriter;
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
@@ -18,89 +20,119 @@ import java.util.Map;
 @Service
 public class PixService {
 
+    @Value("${pix.recebedor.chave}")
+    private String chavePix;
+
+    @Value("${pix.recebedor.nome}")
+    private String nomeRecebedor;
+
+    @Value("${pix.recebedor.cidade}")
+    private String cidadeRecebedor;
+
     /**
-     * Generates a Pix Payload string and converts it into a QR Code.
-     * @param pixKey The Pix key (email, phone number, CNPJ, etc.).
-     * @param value The amount of the charge.
-     * @param name The name of the payer.
-     * @param city The city of the payer.
-     * @return A Base64 string of the QR Code, ready to be displayed in HTML.
+     * Generates a static Pix QR Code payload and its Base64 representation.
+     * @param valor The amount of the charge.
+     * @param descricao A brief description of the charge.
+     * @param chargeId The unique ID of the charge, used as txid.
+     * @return A PixData object containing the payload and Base64 image.
      */
-    public String generateQRCodeBase64(String pixKey, String value, String name, String city) throws IOException, WriterException {
-        // Step 1: Build the Pix payload string
-        String payload = createPayload(pixKey, value, name, city);
+    public PixData generateStaticPix(BigDecimal valor, String descricao, Long chargeId) {
+        // 1. Build the Pix Payload string according to the EMV/BR Code spec
+        String payload = buildBrCodePayload(valor, descricao, chargeId);
 
-        // Step 2: Generate the QR Code matrix with the payload
-        BitMatrix matrix = generateQRCodeMatrix(payload, 300, 300);
+        // 2. Convert the payload string to a QR Code image in Base64
+        String qrCodeBase64 = generateQrCodeBase64(payload);
 
-        // Step 3: Convert the matrix to an image and then to Base64
-        return convertMatrixToBase64(matrix);
+        return new PixData(payload, qrCodeBase64);
     }
 
-    private String createPayload(String pixKey, String value, String name, String city) {
-        // Payload Indicator (always 000201)
+    // --- Core Logic for Payload Generation (EMV/BR Code) ---
+
+    private String buildBrCodePayload(BigDecimal valor, String descricao, Long chargeId) {
+        // IDs are defined in the Pix EMV specification.
         String payloadFormatIndicator = "000201";
-
-        // Merchant Account Information (ID 26)
-        String merchantAccountInformation = "26" +
-                "33" + // Total size of the substring
-                "0014BR.GOV.BCB.PIX" + // Pix Indicator (ID 00)
-                "01" + String.format("%02d", pixKey.length()) + pixKey; // Pix Key (ID 01)
-
-        // Merchant Category Code (ID 52)
+        String merchantAccountInformation = getMerchantAccountInformation();
         String merchantCategoryCode = "52040000";
-
-        // Transaction Currency (ID 53) - BRL
-        String transactionCurrency = "5303986";
-
-        // Transaction Amount (ID 54)
-        String transactionAmount = "54" + String.format("%02d", value.length()) + value;
-
-        // Country Code (ID 58) - Brazil
+        String transactionCurrency = "5303986"; // 986 is the currency code for BRL
+        String transactionAmount = getAmount(valor);
         String countryCode = "5802BR";
-
-        // Merchant Name (ID 59)
-        String merchantName = "59" + String.format("%02d", name.length()) + name;
-
-        // Merchant City (ID 60)
-        String merchantCity = "60" + String.format("%02d", city.length()) + city;
-
-        // Additional Data Field Template (ID 62) - Optional
-        String additionalDataFieldTemplate = "62070503***"; // A transaction identifier, can be dynamic
-
-        // CRC16 (ID 63) - Validation code
-        String crc16 = "6304";
-
-        // Concatenate everything to form the complete payload string
-        String completePayload = payloadFormatIndicator + merchantAccountInformation +
+        String merchantName = getMerchantName();
+        String merchantCity = getMerchantCity();
+        String additionalDataFieldTemplate = getAdditionalDataFieldTemplate(chargeId);
+        String crc16 = getCrc16(payloadFormatIndicator + merchantAccountInformation +
                 merchantCategoryCode + transactionCurrency + transactionAmount +
-                countryCode + merchantName + merchantCity + additionalDataFieldTemplate;
+                countryCode + merchantName + merchantCity + additionalDataFieldTemplate);
 
-        // The CRC16 must be calculated based on the string above, but we'll simplify
-        // Here, you should calculate the real CRC16. We'll use an example value for now.
-        crc16 = "6304" + "1D3D";
-
-        return completePayload + crc16;
+        return payloadFormatIndicator + merchantAccountInformation +
+                merchantCategoryCode + transactionCurrency + transactionAmount +
+                countryCode + merchantName + merchantCity + additionalDataFieldTemplate + crc16;
     }
 
-    private BitMatrix generateQRCodeMatrix(String data, int width, int height) throws WriterException {
-        Map<EncodeHintType, Object> hints = new HashMap<>();
-        hints.put(EncodeHintType.CHARACTER_SET, "UTF-8");
-        hints.put(EncodeHintType.ERROR_CORRECTION, ErrorCorrectionLevel.H);
-
-        return new MultiFormatWriter().encode(
-                data,
-                BarcodeFormat.QR_CODE,
-                width,
-                height,
-                hints
-        );
+    private String getMerchantAccountInformation() {
+        String pixKeyField = "01" + String.format("%02d", chavePix.length()) + chavePix;
+        String brGovBcbPixField = "0014br.gov.bcb.pix";
+        String merchantAccountInfo = brGovBcbPixField + pixKeyField;
+        return "26" + String.format("%02d", merchantAccountInfo.length()) + merchantAccountInfo;
     }
 
-    private String convertMatrixToBase64(BitMatrix matrix) throws IOException {
-        ByteArrayOutputStream pngOutputStream = new ByteArrayOutputStream();
-        MatrixToImageWriter.writeToStream(matrix, "PNG", pngOutputStream);
-        byte[] qrCodeBytes = pngOutputStream.toByteArray();
-        return Base64.getEncoder().encodeToString(qrCodeBytes);
+    private String getAmount(BigDecimal valor) {
+        String valorStr = valor.setScale(2, BigDecimal.ROUND_HALF_UP).toString();
+        return "54" + String.format("%02d", valorStr.length()) + valorStr;
+    }
+
+    private String getMerchantName() {
+        String nome = nomeRecebedor.toUpperCase().substring(0, Math.min(nomeRecebedor.length(), 25));
+        return "59" + String.format("%02d", nome.length()) + nome;
+    }
+
+    private String getMerchantCity() {
+        String cidade = cidadeRecebedor.toUpperCase().substring(0, Math.min(cidadeRecebedor.length(), 15));
+        return "60" + String.format("%02d", cidade.length()) + cidade;
+    }
+
+    private String getAdditionalDataFieldTemplate(Long chargeId) {
+        // A simple txid is enough for static Pix, but we use the chargeId for manual tracking.
+        String txid = String.valueOf(chargeId);
+        String txidField = "05" + String.format("%02d", txid.length()) + txid;
+        String additionalData = "01" + String.format("%02d", txidField.length()) + txidField;
+        return "62" + String.format("%02d", additionalData.length()) + additionalData;
+    }
+
+    // --- Essential CRC16 Calculation for Pix ---
+    private String getCrc16(String payload) {
+        int polynomial = 0x1021;
+        int result = 0xFFFF;
+        byte[] bytes = payload.getBytes();
+
+        for (byte b : bytes) {
+            result ^= (b << 8);
+            for (int i = 0; i < 8; i++) {
+                result <<= 1;
+                if ((result & 0x10000) > 0) {
+                    result ^= polynomial;
+                }
+            }
+        }
+        return "6304" + String.format("%04X", result & 0xFFFF);
+    }
+
+    // --- QR Code Generation (Using ZXing) ---
+
+    private String generateQrCodeBase64(String payload) {
+        try {
+            Map<EncodeHintType, Object> hints = new HashMap<>();
+            hints.put(EncodeHintType.CHARACTER_SET, "UTF-8");
+            hints.put(EncodeHintType.ERROR_CORRECTION, ErrorCorrectionLevel.H);
+
+            QRCodeWriter qrCodeWriter = new QRCodeWriter();
+            var bitMatrix = qrCodeWriter.encode(payload, BarcodeFormat.QR_CODE, 300, 300, hints);
+
+            ByteArrayOutputStream pngOutputStream = new ByteArrayOutputStream();
+            MatrixToImageWriter.writeToStream(bitMatrix, "PNG", pngOutputStream);
+
+            return Base64.getEncoder().encodeToString(pngOutputStream.toByteArray());
+        } catch (WriterException | IOException e) {
+            throw new RuntimeException("Erro ao gerar QR Code: " + e.getMessage(), e);
+        }
     }
 }

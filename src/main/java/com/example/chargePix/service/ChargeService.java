@@ -5,29 +5,30 @@ import com.example.chargePix.dto.charge.UpdatedChargeDTO;
 import com.example.chargePix.model.charge.Charge;
 import com.example.chargePix.model.charge.PaymentStatus;
 import com.example.chargePix.model.client.Client;
+import com.example.chargePix.dto.pix.PixData;
 import com.example.chargePix.repository.ChargeRepository;
 import com.example.chargePix.repository.ClientRepository;
 import jakarta.persistence.EntityNotFoundException;
 import jakarta.transaction.Transactional;
+import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Optional;
 
 @Service
+@RequiredArgsConstructor
 public class ChargeService {
     private final ChargeRepository chargeRepository;
     private final ClientRepository clientRepository;
-
-    public ChargeService(ChargeRepository chargeRepository, ClientRepository clientRepository) {
-        this.chargeRepository = chargeRepository;
-        this.clientRepository = clientRepository;
-    }
+    private final PixService pixService;
 
     @Transactional
     public Charge createCharge(ChargeRequestDTO dto) {
+        // 1. Encontra o cliente e cria a entidade Charge
         Client client = clientRepository.findById(dto.clientId())
                 .orElseThrow(() -> new EntityNotFoundException("Cliente com ID: " + dto.clientId() + " não encontrado."));
 
@@ -40,7 +41,21 @@ public class ChargeService {
                 .client(client)
                 .build();
 
-        return chargeRepository.save(charge);
+        // 2. Salva a cobrança no banco para obter o ID
+        Charge savedCharge = chargeRepository.save(charge);
+
+        // 3. Chama o PixService para gerar o payload e o QR Code usando o ID
+        PixData pixData = pixService.generateStaticPix(
+                BigDecimal.valueOf(savedCharge.getValue()),
+                savedCharge.getDescription(),
+                savedCharge.getId()
+        );
+
+        // 4. Adiciona os dados do Pix à cobrança e salva novamente
+        savedCharge.setPixPayLoad(pixData.payload());
+        savedCharge.setQrCodeBase64(pixData.qrCodeBase64());
+
+        return chargeRepository.save(savedCharge);
     }
 
     @Transactional
